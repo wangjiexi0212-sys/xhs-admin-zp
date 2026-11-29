@@ -25,6 +25,14 @@
           :options="statusOptions"
           @change="onSearch"
         />
+        <a-select
+          v-model:value="filterExamReached"
+          placeholder="笔试时间"
+          allow-clear
+          style="width: 170px"
+          :options="[{ label: '笔试已到或已过（含今天）', value: 'reached' }]"
+          @change="onSearch"
+        />
       </a-space>
       <a-space>
         <a-badge :count="expiredCount" :offset="[-4, 4]">
@@ -370,6 +378,7 @@ import { getBgImageList } from '@/api/bgImages'
 import { EXTRA_TITLE_TEMPLATES } from '@/utils/extraTitleTemplates'
 import { BODY_TEMPLATES } from '@/utils/bodyTemplates'
 import HtmlCardImages from './components/HtmlCardImages.vue'
+import { isExamDateReached } from '@/utils/examDateFilter'
 
 const router = useRouter()
 const llmStore = useLlmStore()
@@ -378,6 +387,8 @@ const aiImageStore = useAiImageStore()
 const keyword = ref('')
 const filterJobTypeId = ref()
 const filterStatus = ref()
+const filterExamReached = ref()
+let listRequestId = 0
 const loading = ref(false)
 const list = ref([])
 const pagination = reactive({ current: 1, pageSize: 20, total: 0, showTotal: t => `共 ${t} 条` })
@@ -2564,21 +2575,40 @@ const columns = [
 ]
 
 async function fetchList() {
+  const requestId = ++listRequestId
   loading.value = true
   try {
-    const res = await getProductList({
+    const params = {
       keyword: keyword.value,
       job_type_id: filterJobTypeId.value,
       status: filterStatus.value,
-      page: pagination.current,
-      pageSize: pagination.pageSize,
-    })
-    list.value = res.list
-    pagination.total = res.total
+    }
+    if (filterExamReached.value === 'reached') {
+      const pageSize = 100
+      const first = await getProductList({ ...params, page: 1, pageSize })
+      const all = [...(first.list || [])]
+      const totalPages = Math.ceil(first.total / pageSize)
+      for (let page = 2; page <= totalPages; page++) {
+        if (requestId !== listRequestId) return
+        const result = await getProductList({ ...params, page, pageSize })
+        all.push(...(result.list || []))
+      }
+      if (requestId !== listRequestId) return
+      const now = new Date()
+      const matched = all.filter(item => isExamDateReached(item.written_exam_time, now))
+      pagination.total = matched.length
+      const offset = (pagination.current - 1) * pagination.pageSize
+      list.value = matched.slice(offset, offset + pagination.pageSize)
+    } else {
+      const res = await getProductList({ ...params, page: pagination.current, pageSize: pagination.pageSize })
+      if (requestId !== listRequestId) return
+      list.value = res.list
+      pagination.total = res.total
+    }
   } catch (e) {
-    message.error(e.message || '加载失败')
+    if (requestId === listRequestId) message.error(e.message || '加载失败')
   } finally {
-    loading.value = false
+    if (requestId === listRequestId) loading.value = false
   }
 }
 
