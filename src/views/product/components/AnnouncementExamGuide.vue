@@ -34,9 +34,9 @@
           <header v-if="index === 0" class="report-hero"><div class="report-eyebrow">{{ product.company_name || '招聘考试' }} · 笔试考情</div><h1>{{ guide.title }}</h1><p>{{ guide.subtitle }}</p></header>
           <header v-else class="report-page-head">{{ product.company_name || '招聘考试' }} · 笔试考情</header>
           <div v-if="page.intro" class="report-intro"><strong>重点速览</strong><p>{{ page.intro }}</p></div>
-          <template v-if="page.rows"><div class="report-heading"><b>{{ page.sectionNumber }}</b><strong>{{ page.title }}{{ page.continued ? '（续）' : '' }}</strong><i /></div>
-            <table><tbody><tr v-for="(row, ri) in page.rows" :key="ri"><th>{{ row.label }}</th><td>{{ row.value }}</td></tr></tbody></table>
-          </template>
+          <section v-for="(section, sectionIndex) in page.sections" :key="sectionIndex" class="report-section"><div class="report-heading"><b>{{ section.sectionNumber }}</b><strong>{{ section.title }}{{ section.continued ? '（续）' : '' }}</strong><i /></div>
+            <table><tbody><tr v-for="(row, ri) in section.rows" :key="ri"><th>{{ row.label }}</th><td>{{ row.value }}</td></tr></tbody></table>
+          </section>
           <footer>{{ String(index + 1).padStart(2, '0') }} / {{ String(pages.length).padStart(2, '0') }}</footer>
         </div></div>
         <a-button v-if="images[index]" size="small" @click="downloadOne(index)">下载第 {{ index + 1 }} 页</a-button>
@@ -92,28 +92,46 @@ async function generate() {
   } catch (error) { message.error(error.message || '攻略生成失败') } finally { generating.value = false }
 }
 function moveSection(index, direction) { const next = index + direction; if (next < 0 || next >= guide.sections.length) return; [guide.sections[index], guide.sections[next]] = [guide.sections[next], guide.sections[index]] }
-// 逐行拆分长内容，确保固定画布内无裁切；每页只承载有限文本。
+// 按可用高度连续装入开篇和表格行；章节之间不强制换页。
 const pages = computed(() => {
   if (!guide.sections.length) return []
-  const result = []
+  const result = [{ intro:'', sections:[] }]
+  let page = result[0]
+  // 给标题、页眉、页脚留出空间，表格行按换行数估算高度。
+  let used = 0
+  const capacity = () => result.length === 1 ? 870 : 1100
+  const nextPage = () => { page = { intro:'', sections:[] }; result.push(page); used = 0 }
+  const lines = (text, width) => String(text || '').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(Array.from(line).length / width)), 0)
   const intro = Array.from(guide.intro || '')
-  if (intro.length) {
-    for (let i = 0; i < intro.length; i += 320) result.push({ intro:intro.slice(i, i + 320).join('') })
-  } else result.push({ intro:'' })
+  for (let i = 0; i < intro.length; i += 300) {
+    const chunk = intro.slice(i, i + 300).join('')
+    const cost = 100 + lines(chunk, 35) * 40
+    if (used && used + cost > capacity()) nextPage()
+    page.intro = chunk
+    used += cost + 28
+    if (i + 300 < intro.length) nextPage()
+  }
   guide.sections.forEach((section, si) => {
-    let rows = [], used = 0, continued = false
-    const flush = () => { if (rows.length) { result.push({ title:section.title, sectionNumber:si + 1, continued, rows }); rows = []; used = 0; continued = true } }
+    let pageSection = null, continued = false
     section.rows.forEach(row => {
       const chars = Array.from(String(row.value || ''))
       const segments = chars.length ? Array.from({ length:Math.ceil(chars.length / 180) }, (_, i) => chars.slice(i * 180, (i + 1) * 180).join('')) : ['']
       segments.forEach((segment, index) => {
         const label = String(row.label || '')
-        const cost = Math.max(80, Math.ceil(segment.length / 25) * 37 + Math.ceil(label.length / 7) * 20 + 35)
-        if (rows.length && (used + cost > 900 || rows.length >= 7)) flush()
-        rows.push({ label: index ? `${label}（续）` : label, value:segment }); used += cost
+        const rowLabel = index ? `${label}（续）` : label
+        const cost = Math.max(lines(segment, 28), lines(rowLabel, 7)) * 36 + 34
+        const headingCost = pageSection ? 0 : 84
+        if (used && used + cost + headingCost > capacity()) {
+          nextPage(); pageSection = null
+        }
+        if (!pageSection) {
+          pageSection = { title:section.title, sectionNumber:si + 1, continued, rows:[] }
+          page.sections.push(pageSection); used += 84; continued = true
+        }
+        pageSection.rows.push({ label:rowLabel, value:segment }); used += cost
       })
     })
-    flush()
+    if (pageSection) used += 28
   })
   return result
 })
@@ -127,7 +145,13 @@ async function renderImages() {
       const node = pageRefs.value[i]
       if (!node) throw new Error(`第 ${i + 1} 页尚未完成渲染`)
       node.style.transform = 'none'
-      try { output.push(await toPng(node, { width:1080, height:1440, pixelRatio:1, cacheBust:true, backgroundColor:'#fff' })) }
+      try {
+        const content = node.querySelectorAll('.report-hero, .report-page-head, .report-intro, .report-section')
+        const bottom = [...content].reduce((max, item) => Math.max(max, item.getBoundingClientRect().bottom), 0)
+        const limit = node.querySelector('footer').getBoundingClientRect().top - 12
+        if (bottom > limit) throw new Error(`第 ${i + 1} 页内容过长，请缩短该页标题或表格内容后重试`)
+        output.push(await toPng(node, { width:1080, height:1440, pixelRatio:1, cacheBust:true, backgroundColor:'#fff' }))
+      }
       finally { node.style.transform = '' }
     }
     images.value = output; message.success(`已生成 ${output.length} 张图片`)
@@ -139,5 +163,6 @@ watch(guide, () => { images.value = [] }, { deep:true })
 </script>
 
 <style scoped>
+.report-intro{margin-bottom:28px}.report-section{margin-bottom:28px}
 .source-text{white-space:pre-wrap;max-height:300px;overflow:auto}.fact-edit{display:flex;align-items:flex-start;gap:8px;margin-top:10px}.fact-edit .ant-input-affix-wrapper,.fact-edit textarea{flex:1}.preview-list{display:flex;flex-direction:column;align-items:center;gap:24px}.preview-item{display:flex;flex-direction:column;align-items:center;gap:10px}.preview-scale{width:540px;height:720px;overflow:hidden;box-shadow:0 8px 30px rgba(15,35,60,.14)}.report-page{position:relative;box-sizing:border-box;width:1080px;height:1440px;transform:scale(.5);transform-origin:top left;background:#fff;padding:60px 54px 90px;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#23313e;overflow:hidden}.report-hero{text-align:center;border-bottom:3px solid #2465a5;padding-bottom:24px;margin-bottom:30px}.report-eyebrow{display:inline-block;border:1px solid #d4e1ec;border-radius:8px;padding:9px 20px;color:#627184;font-size:22px}.report-hero h1{font-size:42px;line-height:1.3;color:#174d80;margin:24px 0 14px}.report-hero p{font-size:24px;line-height:1.5;color:#627184;margin:0}.report-page-head{font-size:23px;color:#627184;border-bottom:2px solid #2465a5;padding-bottom:18px;margin-bottom:34px}.report-intro{background:#fceff2;border-left:6px solid #da89a2;padding:24px 28px;font-size:25px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}.report-intro strong{color:#a34968}.report-intro p{margin:10px 0 0}.report-heading{display:flex;gap:18px;align-items:center;margin:0 0 24px;color:#2162a1;font-size:30px}.report-heading b{display:flex;align-items:center;justify-content:center;background:#2162a1;color:white;width:45px;height:45px;border-radius:8px}.report-heading i{height:1px;background:#cfdae5;flex:1}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:23px;line-height:1.55}th,td{border:1px solid #cfdbe5;padding:15px 16px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{width:23%;color:#2162a1;background:#f1f5f9}footer{position:absolute;bottom:32px;right:54px;color:#8998a5;font-size:18px}
 </style>
