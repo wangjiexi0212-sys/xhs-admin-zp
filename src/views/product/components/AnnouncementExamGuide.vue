@@ -21,10 +21,11 @@
           <template #title>模块 {{ index + 1 }}</template>
           <template #extra><a-space><a-button size="small" :disabled="index === 0" @click="moveSection(index, -1)">上移</a-button><a-button size="small" :disabled="index === guide.sections.length - 1" @click="moveSection(index, 1)">下移</a-button><a-button size="small" danger @click="guide.sections.splice(index, 1)">删除</a-button></a-space></template>
           <a-input v-model:value="section.title" placeholder="模块标题" style="margin-bottom:8px" />
+          <a-textarea v-model:value="section.summary" placeholder="表格前的总结说明" :auto-size="{ minRows:2, maxRows:5 }" />
           <div v-for="(row, ri) in section.rows" :key="ri" class="fact-edit"><a-input v-model:value="row.label" placeholder="项目" style="width:160px" /><a-textarea v-model:value="row.value" :auto-size="{ minRows:1, maxRows:6 }" placeholder="内容" /><a-button danger @click="section.rows.splice(ri, 1)">删除</a-button></div>
           <a-button size="small" style="margin-top:8px" @click="section.rows.push({ label:'', value:'' })">增加表格行</a-button>
         </a-card>
-        <a-button @click="guide.sections.push({ title:'新模块', rows:[{ label:'', value:'' }] })">增加模块</a-button>
+        <a-button @click="guide.sections.push({ title:'新模块', summary:'', rows:[{ label:'', value:'' }] })">增加模块</a-button>
       </a-form>
       <a-space style="margin-top:16px"><a-button type="primary" :loading="rendering" @click="renderImages">生成图片</a-button><a-button v-if="images.length" @click="downloadAll">下载全部图片</a-button></a-space>
     </a-card>
@@ -35,6 +36,7 @@
           <header v-else class="report-page-head">{{ product.company_name || '招聘考试' }} · 笔试考情</header>
           <div v-if="page.intro" class="report-intro"><strong>重点速览</strong><p>{{ page.intro }}</p></div>
           <section v-for="(section, sectionIndex) in page.sections" :key="sectionIndex" class="report-section"><div class="report-heading"><b>{{ section.sectionNumber }}</b><strong>{{ section.title }}{{ section.continued ? '（续）' : '' }}</strong><i /></div>
+            <p v-if="section.summary" class="report-summary">{{ section.summary }}</p>
             <table><tbody><tr v-for="(row, ri) in section.rows" :key="ri"><th>{{ row.label }}</th><td>{{ row.value }}</td></tr></tbody></table>
           </section>
           <footer>{{ String(index + 1).padStart(2, '0') }} / {{ String(pages.length).padStart(2, '0') }}</footer>
@@ -84,9 +86,9 @@ async function extractFacts() {
 async function generate() {
   generating.value = true
   try {
-    const parsed = await ask('你是招聘考试攻略编辑。只返回有效JSON；公告事实与备考建议必须区分，禁止引流和领导人姓名。', `基于用户核对的信息与招聘公告，生成直观的公告考情表格攻略。以确认信息及公告为事实来源；有冲突则明确提示核对，不能猜测；不能虚构科目、年份、权重、比例、人数、题量、时长和分数，未公布的模块省略。IMA画像仅用于学习方法和表达，不能作为事实来源。备考建议仅围绕已明确的考试内容，并标为建议。${buildExamStudyWindowPrompt(props.product.written_exam_time)}\n商品信息：${JSON.stringify(productFacts())}\n用户核对的信息：${JSON.stringify(facts.value)}\n招聘公告：${announcement.value || '未提供'}\nIMA写作画像：${props.profile || '未配置'}\n输出 {"title":"","subtitle":"","intro":"","sections":[{"title":"模块标题","rows":[{"label":"项目","value":"具体内容"}]}]}。按信息充足程度组织考情速览、考试结构、科目备考、岗位信息、流程和行动建议；不要编造；每行简洁，生成4至7个模块。`, 7000)
+    const parsed = await ask('你是招聘考试攻略编辑。只返回有效JSON；公告事实与备考建议必须区分，禁止引流和领导人姓名。', `基于用户核对的信息与招聘公告，生成直观的公告考情表格攻略。以确认信息及公告为事实来源；有冲突则明确提示核对，不能猜测；不能虚构科目、年份、权重、比例、人数、题量、时长和分数，未公布的模块省略。IMA画像仅用于学习方法和表达，不能作为事实来源。备考建议仅围绕已明确的考试内容，并标为建议。${buildExamStudyWindowPrompt(props.product.written_exam_time)}\n商品信息：${JSON.stringify(productFacts())}\n用户核对的信息：${JSON.stringify(facts.value)}\n招聘公告：${announcement.value || '未提供'}\nIMA写作画像：${props.profile || '未配置'}\n输出 {"title":"","subtitle":"","intro":"","sections":[{"title":"模块标题","summary":"表格前的1至2句总结，概括本模块的关键事实或备考建议","rows":[{"label":"项目","value":"具体内容"}]}]}。每个模块必须有 summary，总结只根据已确认信息和公告，建议应明确标注；按信息充足程度组织考情速览、考试结构、科目备考、岗位信息、流程和行动建议；不要编造；每行简洁，生成4至7个模块。`, 7000)
     if (!Array.isArray(parsed.sections) || !parsed.sections.length) throw new Error('攻略模块为空，请重试')
-    Object.assign(guide, { title:String(parsed.title || ''), subtitle:String(parsed.subtitle || ''), intro:String(parsed.intro || ''), sections:parsed.sections.map(section => ({ title:String(section.title || ''), rows:(Array.isArray(section.rows) ? section.rows : []).map(row => ({ label:String(row.label || ''), value:String(row.value || '') })) })).filter(section => section.rows.length) })
+    Object.assign(guide, { title:String(parsed.title || ''), subtitle:String(parsed.subtitle || ''), intro:String(parsed.intro || ''), sections:parsed.sections.map(section => ({ title:String(section.title || ''), summary:String(section.summary || ''), rows:(Array.isArray(section.rows) ? section.rows : []).map(row => ({ label:String(row.label || ''), value:String(row.value || '') })) })).filter(section => section.rows.length) })
     if (!guide.sections.length) throw new Error('攻略表格为空，请重试')
     message.success('攻略生成成功，请核对并编辑')
   } catch (error) { message.error(error.message || '攻略生成失败') } finally { generating.value = false }
@@ -99,13 +101,13 @@ const pages = computed(() => {
   let page = result[0]
   // 给标题、页眉、页脚留出空间，表格行按换行数估算高度。
   let used = 0
-  const capacity = () => result.length === 1 ? 870 : 1100
+  const capacity = () => result.length === 1 ? 1030 : 1190
   const nextPage = () => { page = { intro:'', sections:[] }; result.push(page); used = 0 }
   const lines = (text, width) => String(text || '').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(Array.from(line).length / width)), 0)
   const intro = Array.from(guide.intro || '')
   for (let i = 0; i < intro.length; i += 300) {
     const chunk = intro.slice(i, i + 300).join('')
-    const cost = 100 + lines(chunk, 35) * 40
+    const cost = 88 + lines(chunk, 37) * 40
     if (used && used + cost > capacity()) nextPage()
     page.intro = chunk
     used += cost + 28
@@ -119,14 +121,17 @@ const pages = computed(() => {
       segments.forEach((segment, index) => {
         const label = String(row.label || '')
         const rowLabel = index ? `${label}（续）` : label
-        const cost = Math.max(lines(segment, 28), lines(rowLabel, 7)) * 36 + 34
-        const headingCost = pageSection ? 0 : 84
+        const cost = Math.max(lines(segment, 30), lines(rowLabel, 9)) * 36 + 32
+        const summary = continued ? '' : String(section.summary || '')
+        const headingCost = pageSection ? 0 : 70 + (summary ? lines(summary, 37) * 36 + 18 : 0)
         if (used && used + cost + headingCost > capacity()) {
           nextPage(); pageSection = null
         }
         if (!pageSection) {
-          pageSection = { title:section.title, sectionNumber:si + 1, continued, rows:[] }
-          page.sections.push(pageSection); used += 84; continued = true
+          pageSection = { title:section.title, summary:continued ? '' : String(section.summary || ''), sectionNumber:si + 1, continued, rows:[] }
+          page.sections.push(pageSection)
+          used += 70 + (pageSection.summary ? lines(pageSection.summary, 37) * 36 + 18 : 0)
+          continued = true
         }
         pageSection.rows.push({ label:rowLabel, value:segment }); used += cost
       })
@@ -163,6 +168,6 @@ watch(guide, () => { images.value = [] }, { deep:true })
 </script>
 
 <style scoped>
-.report-intro{margin-bottom:28px}.report-section{margin-bottom:28px}
+.report-intro{margin-bottom:22px}.report-section{margin-bottom:22px}.report-summary{margin:0 0 16px;font-size:23px;line-height:1.55;color:#627184;white-space:pre-wrap;overflow-wrap:anywhere}
 .source-text{white-space:pre-wrap;max-height:300px;overflow:auto}.fact-edit{display:flex;align-items:flex-start;gap:8px;margin-top:10px}.fact-edit .ant-input-affix-wrapper,.fact-edit textarea{flex:1}.preview-list{display:flex;flex-direction:column;align-items:center;gap:24px}.preview-item{display:flex;flex-direction:column;align-items:center;gap:10px}.preview-scale{width:540px;height:720px;overflow:hidden;box-shadow:0 8px 30px rgba(15,35,60,.14)}.report-page{position:relative;box-sizing:border-box;width:1080px;height:1440px;transform:scale(.5);transform-origin:top left;background:#fff;padding:60px 54px 90px;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#23313e;overflow:hidden}.report-hero{text-align:center;border-bottom:3px solid #2465a5;padding-bottom:24px;margin-bottom:30px}.report-eyebrow{display:inline-block;border:1px solid #d4e1ec;border-radius:8px;padding:9px 20px;color:#627184;font-size:22px}.report-hero h1{font-size:42px;line-height:1.3;color:#174d80;margin:24px 0 14px}.report-hero p{font-size:24px;line-height:1.5;color:#627184;margin:0}.report-page-head{font-size:23px;color:#627184;border-bottom:2px solid #2465a5;padding-bottom:18px;margin-bottom:34px}.report-intro{background:#fceff2;border-left:6px solid #da89a2;padding:24px 28px;font-size:25px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}.report-intro strong{color:#a34968}.report-intro p{margin:10px 0 0}.report-heading{display:flex;gap:18px;align-items:center;margin:0 0 24px;color:#2162a1;font-size:30px}.report-heading b{display:flex;align-items:center;justify-content:center;background:#2162a1;color:white;width:45px;height:45px;border-radius:8px}.report-heading i{height:1px;background:#cfdae5;flex:1}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:23px;line-height:1.55}th,td{border:1px solid #cfdbe5;padding:15px 16px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{width:23%;color:#2162a1;background:#f1f5f9}footer{position:absolute;bottom:32px;right:54px;color:#8998a5;font-size:18px}
 </style>
