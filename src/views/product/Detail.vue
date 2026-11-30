@@ -1653,7 +1653,7 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } 
 import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import { LeftOutlined, EditOutlined, FileTextOutlined, DownloadOutlined, BulbOutlined, FileWordOutlined, SyncOutlined, CheckCircleOutlined, CloseCircleOutlined, ClockCircleOutlined, FormOutlined, StopOutlined, CopyOutlined, PictureOutlined, DownOutlined } from '@ant-design/icons-vue'
-import { PRODUCT_DETAIL_IMAGE_CONFIG, drawProductDetailDirectoryImage, drawInterviewProductDetailImage } from '@/utils/productDetailImages'
+import { PRODUCT_DETAIL_IMAGE_CONFIG, drawProductDetailDirectoryImage, drawInterviewProductDetailImage, isCommunityProduct, generateCommunityProductDetailImages } from '@/utils/productDetailImages'
 import HtmlCardImages from './components/HtmlCardImages.vue'
 import NoteImageSetDrawer from './components/NoteImageSetDrawer.vue'
 import ImaExamGuide from './components/ImaExamGuide.vue'
@@ -1693,7 +1693,7 @@ const loading = ref(false)
 const data = ref({})
 const productDetailImagesGenerating = ref(false)
 const productDetailImagesProgress = reactive({ done: 0, total: 0 })
-const productDetailImageTargetCount = computed(() => [
+const productDetailImageTargetCount = computed(() => isCommunityProduct(data.value) ? 2 : [
   data.value.baidu_path_exam,
   data.value.baidu_path_history,
   data.value.baidu_path_mock,
@@ -6148,6 +6148,21 @@ function downloadProductDetailImage(canvas, filename) {
 }
 
 async function generateProductDetailImages() {
+  if (isCommunityProduct(data.value)) {
+    productDetailImagesGenerating.value = true
+    productDetailImagesProgress.total = 2
+    productDetailImagesProgress.done = 0
+    try {
+      const { results, failures } = await generateCommunityProductDetailImages(data.value, getBaiduFiles, () => productDetailImagesProgress.done++)
+      for (const item of results) {
+        try { await downloadProductDetailImage(item.canvas, item.title) }
+        catch (error) { failures.push(`${item.title}：${error?.message || '下载失败'}`) }
+      }
+      if (failures.length) message.warning(failures.join('；'))
+      else message.success(`已生成并下载 ${results.length} 张商品详情图`)
+    } finally { productDetailImagesGenerating.value = false }
+    return
+  }
   const targets = [
     { type: 'exam', path: data.value.baidu_path_exam },
     { type: 'history', path: data.value.baidu_path_history },

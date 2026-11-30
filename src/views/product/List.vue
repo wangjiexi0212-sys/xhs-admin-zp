@@ -347,7 +347,7 @@ import { getProductList, deleteProduct, getProductDetail } from '@/api/products'
 import { getJobTypeList } from '@/api/jobTypes'
 import { buildRandomGradient, processImageForDownload, triggerBlobDownload } from '@/utils/imageProcess'
 import { getBaiduFiles } from '@/api/baidu'
-import { PRODUCT_DETAIL_IMAGE_CONFIG, drawProductDetailDirectoryImage, drawInterviewProductDetailImage } from '@/utils/productDetailImages'
+import { PRODUCT_DETAIL_IMAGE_CONFIG, drawProductDetailDirectoryImage, drawInterviewProductDetailImage, isCommunityProduct, generateCommunityProductDetailImages } from '@/utils/productDetailImages'
 import { getToken } from '@/api/request'
 import { BellOutlined } from '@ant-design/icons-vue'
 import { chatLlm } from '@/api/llm'
@@ -2274,7 +2274,21 @@ async function runBatchDirImages(generationMode = 'complete', useBgImage = false
     const coverText = wordTitle || cardText || noteTitle
 
     if (generationMode === 'sprintAdvice') {
-      const detailTargets = [
+      if (isCommunityProduct(detail)) {
+        const communityImages = await generateCommunityProductDetailImages(detail, getBaiduFilesWithRetry)
+        for (const item of communityImages.results) {
+          try {
+            const base64 = htmlCardUrlToBase64(item.canvas.toDataURL('image/png'))
+            folder.file(`商品详情图/${item.title}.png`, base64, { base64: true })
+            totalImages++
+            dirBatchLogs.value.push({ text: `  └ 商品详情图：${item.title} ✓`, type: 'success' })
+          } catch (e) {
+            dirBatchLogs.value.push({ text: `  └ 商品详情图：${item.title}失败：${e.message}`, type: 'error' })
+          }
+        }
+        communityImages.failures.forEach(error => dirBatchLogs.value.push({ text: `  └ 商品详情图：${error}`, type: 'error' }))
+      }
+      const detailTargets = isCommunityProduct(detail) ? [] : [
         { type: 'exam', path: detail.baidu_path_exam },
         { type: 'history', path: detail.baidu_path_history },
         { type: 'mock', path: detail.baidu_path_mock },

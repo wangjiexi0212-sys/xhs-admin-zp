@@ -7,6 +7,90 @@ export const PRODUCT_DETAIL_IMAGE_CONFIG = {
   interview: { title: '面试资料', filename: '面试资料' },
 }
 
+export function isCommunityProduct(product) {
+  return String(product?.job_type_name || '').trim() === '社区工作者'
+}
+
+// 社区工作者的两张商品图读取目录原始条目，不应用真题/模拟题过滤。
+export async function generateCommunityProductDetailImages(product, loadFiles, onProgress = () => {}) {
+  const results = []
+  const failures = []
+  const targets = [
+    { title: '珍题+模拟题6套+省情市情+三色笔记', paths: [product.baidu_path_history] },
+    { title: '全套备考资料', paths: [product.baidu_path_exam, product.baidu_path_history] },
+  ]
+  const cache = new Map()
+  const load = async path => {
+    if (!path) throw new Error('尚未配置所需的百度网盘目录')
+    if (!cache.has(path)) cache.set(path, loadFiles(path).then(result => {
+      const files = result?.files || []
+      if (!files.length) throw new Error('目录为空')
+      return files.slice().sort((a, b) => Number(b?.isdir || 0) - Number(a?.isdir || 0))
+    }))
+    return cache.get(path)
+  }
+  for (const target of targets) {
+    try {
+      const columns = await Promise.all(target.paths.map(load))
+      results.push({ title: target.title, canvas: drawCommunityDetailImage(target.title, columns) })
+    } catch (error) {
+      failures.push(`${target.title}：${error?.message || '生成失败'}`)
+    } finally { onProgress() }
+  }
+  return { results, failures }
+}
+
+function drawCommunityDetailImage(title, columns) {
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  const width = 1080, header = 240, padding = 48, gap = 28
+  const columnWidth = (width - padding * 2 - gap * (columns.length - 1)) / columns.length
+  const font = '500 25px "PingFang SC", "Microsoft YaHei", sans-serif'
+  const wrap = (text, maxWidth) => {
+    ctx.font = font
+    const lines = []
+    let line = ''
+    for (const char of String(text || '未命名文件')) {
+      if (line && ctx.measureText(line + char).width > maxWidth) { lines.push(line); line = '' }
+      line += char
+    }
+    if (line) lines.push(line)
+    return lines
+  }
+  const rows = columns.map(files => files.map(file => ({ file, lines: wrap(file.name, columnWidth - 60) })))
+  const columnHeights = rows.map(items => items.reduce((height, item) => height + Math.max(62, item.lines.length * 34 + 24), 0))
+  const height = Math.max(590, header + 72 + Math.max(...columnHeights) + 25)
+  canvas.width = width
+  canvas.height = height
+  ctx.fillStyle = '#fac817'; ctx.fillRect(0, 0, width, header)
+  ctx.fillStyle = '#cf130d'; ctx.fillRect(0, header, width, height - header)
+  ctx.fillStyle = '#fff'; ctx.fillRect(20, header + 20, width - 40, height - header - 40)
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
+  const titleLines = title.length > 12 ? ['珍题+模拟题6套+', '省情市情+三色笔记'] : [title]
+  let size = titleLines.length > 1 ? 68 : 112
+  ctx.font = `900 ${size}px "PingFang SC", "Microsoft YaHei", sans-serif`
+  while (titleLines.some(line => ctx.measureText(line).width > width - 100) && size > 40) {
+    size -= 2; ctx.font = `900 ${size}px "PingFang SC", "Microsoft YaHei", sans-serif`
+  }
+  ctx.lineWidth = 12; ctx.strokeStyle = '#090909'; ctx.fillStyle = '#fff'
+  titleLines.forEach((line, index) => {
+    const y = header / 2 + (index - (titleLines.length - 1) / 2) * (size + 12)
+    ctx.strokeText(line, width / 2, y); ctx.fillText(line, width / 2, y)
+  })
+  rows.forEach((items, column) => {
+    const x = padding + column * (columnWidth + gap)
+    let y = header + 54
+    items.forEach(({ file, lines }) => {
+      if (Number(file?.isdir) === 1) drawDirectoryFolderIcon(ctx, x, y + 2, 34)
+      else drawDirectoryPdfIcon(ctx, x + 2, y + 2, 34)
+      ctx.font = font; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#252525'
+      lines.forEach((line, index) => ctx.fillText(line, x + 52, y + index * 34))
+      y += Math.max(62, lines.length * 34 + 24)
+    })
+  })
+  return canvas
+}
+
 function truncateDirectoryFileName(ctx, name, maxWidth) {
   const text = String(name || '未命名文件')
   if (ctx.measureText(text).width <= maxWidth) return text
