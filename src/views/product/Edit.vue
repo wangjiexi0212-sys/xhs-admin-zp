@@ -89,6 +89,9 @@
         </a-card>
 
         <a-card title="其他" :bordered="false" style="margin-top: 12px">
+          <a-form-item label="公文内容" name="official_document_content">
+            <a-textarea v-model:value="form.official_document_content" :rows="6" placeholder="请输入公文内容" />
+          </a-form-item>
           <a-form-item label="公告原文网址" name="source_url">
             <a-input v-model:value="form.source_url" placeholder="https://..." style="max-width: 600px" />
           </a-form-item>
@@ -277,6 +280,7 @@ const form = reactive({
   interview_time: '',
   written_exam_content: '',
   interview_content: '',
+  official_document_content: '',
   source_url: '',
   job_type_id: undefined,
   status: 1,
@@ -316,6 +320,7 @@ async function fetchDetail() {
       interview_time: data.interview_time ?? '',
       written_exam_content: data.written_exam_content ?? '',
       interview_content: data.interview_content ?? '',
+      official_document_content: data.official_document_content ?? '',
       source_url: data.source_url ?? '',
       job_type_id: data.job_type_id ?? undefined,
       status: data.status ?? 1,
@@ -363,6 +368,7 @@ async function onSubmit() {
       interview_time: trim(form.interview_time) || null,
       written_exam_content: trim(form.written_exam_content) || null,
       interview_content: trim(form.interview_content) || null,
+      official_document_content: trim(form.official_document_content) || null,
       source_url: trim(form.source_url) || null,
       job_type_id: form.job_type_id || null,
       status: form.status,

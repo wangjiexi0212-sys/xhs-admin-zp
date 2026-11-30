@@ -109,6 +109,21 @@
         </a-descriptions>
       </a-card>
 
+      <a-card title="其他" :bordered="false" style="margin-top: 12px">
+        <a-descriptions :column="1" bordered size="small">
+          <a-descriptions-item label="公文内容">
+            <template v-if="data.official_document_content">
+              <div class="official-document-preview" role="button" tabindex="0" @click="officialDocumentVisible = true" @keydown.enter="officialDocumentVisible = true" @keydown.space.prevent="officialDocumentVisible = true">{{ data.official_document_content }}</div>
+              <a-button type="link" size="small" style="padding-left: 0" @click="officialDocumentVisible = true">查看全文</a-button>
+            </template>
+            <span v-else>-</span>
+          </a-descriptions-item>
+        </a-descriptions>
+      </a-card>
+      <a-drawer v-model:open="officialDocumentVisible" title="公文内容" placement="right" :width="720">
+        <div class="content-text">{{ data.official_document_content }}</div>
+      </a-drawer>
+
       <a-card title="小红书信息" :bordered="false" style="margin-top: 12px">
         <a-descriptions :column="1" bordered size="small">
           <a-descriptions-item label="小红书商品ID">
@@ -1691,6 +1706,7 @@ const aiImageStore = useAiImageStore()
 const id = computed(() => Number(route.params.id))
 const loading = ref(false)
 const data = ref({})
+const officialDocumentVisible = ref(false)
 const productDetailImagesGenerating = ref(false)
 const productDetailImagesProgress = reactive({ done: 0, total: 0 })
 const productDetailImageTargetCount = computed(() => isCommunityProduct(data.value) ? 2 : [
@@ -8076,6 +8092,15 @@ async function openCustomDir(item, idx) {
 </script>
 
 <style scoped>
+.official-document-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: pointer;
+}
 .page-header {
   display: flex;
   align-items: center;

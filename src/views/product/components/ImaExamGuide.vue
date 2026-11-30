@@ -1,5 +1,13 @@
 <template>
   <div class="guide-builder">
+    <a-card size="small" title="内容模板" style="margin-bottom:16px">
+      <a-radio-group v-model:value="contentTemplate" button-style="solid">
+        <a-radio-button value="standard">完整笔试攻略</a-radio-button>
+        <a-radio-button value="announcement">招聘公告考情拆解</a-radio-button>
+      </a-radio-group>
+    </a-card>
+    <AnnouncementExamGuide v-if="contentTemplate === 'announcement'" :product="product" :profile="profile" />
+    <template v-else>
     <a-alert
       :type="profileReady ? 'success' : 'warning'"
       show-icon
@@ -187,6 +195,7 @@
         </div>
       </div>
     </a-card>
+    </template>
   </div>
 </template>
 
@@ -197,9 +206,11 @@ import { toPng } from 'html-to-image'
 import { chatLlm } from '@/api/llm'
 import { getImaConfig, getImaWritingProfile } from '@/api/aiContentCenter'
 import { useLlmStore } from '@/stores/llm'
+import AnnouncementExamGuide from './AnnouncementExamGuide.vue'
 
 const props = defineProps({ product: { type: Object, required: true } })
 const llmStore = useLlmStore()
+const contentTemplate = ref('standard')
 const targetCompany = ref('')
 const profile = ref('')
 const profileReady = computed(() => Boolean(profile.value))
@@ -402,7 +413,7 @@ function productFacts() {
     企业名称: targetCompany.value.trim(), 公告名称: p.title || p.announcement_name || '',
     商品类型: p.job_type_name || '', 招聘人数: p.recruit_count || p.recruitment_count || '',
     报名时间: p.apply_time || p.registration_time || '', 笔试时间: p.written_exam_time || '',
-    笔试内容: p.written_exam_content || '', 公告原文: p.original_text || p.announcement_content || '',
+    笔试内容: p.written_exam_content || '', 公告原文: p.official_document_content || p.original_text || p.announcement_content || '',
   }
 }
 
