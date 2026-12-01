@@ -554,16 +554,20 @@ async function generateGuide(batch = false) {
   generating.value = true
   images.value = []
   try {
+    const currentYear = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', year: 'numeric' }).format(new Date())
     const wordTarget = lengthMode.value === 'detailed' ? '3500至4500字、7至9个章节' : '2200至3200字、5至7个章节'
     const result = await chatLlm({
       provider: active.provider, api_format: active.api_format, api_key: active.api_key,
       base_url: active.base_url || '', model: active.default_model,
       messages: [
         { role: 'system', content: '你是国企招聘笔试攻略编辑。输出严谨、实用的完整攻略，不写引流话术，不编造企业事实。严禁出现政治敏感内容、政治表述、领导人姓名和领导人相关称谓。' },
-        { role: 'user', content: `请为新企业生成一篇可分页制图的完整笔试攻略。\n\n【当前商品真实信息】\n${JSON.stringify(productFacts(), null, 2)}\n\n【IMA母库写作画像】\n${profile.value}\n\n要求：${wordTarget}；包括企业与考试概览、考情分析、模块或题型拆解、备考策略、时间规划、避坑提醒和总结。画像只用于结构和风格。没有明确依据的考试科目、日期、题量、招聘人数必须写成审慎建议或“以官方通知为准”，不得编造。\n【敏感内容硬性限制】不得出现任何领导人姓名、领导人称谓、政治理论、政治口号、党政会议名称或政治评价；“时事政治”统一写成“时事热点”，“政治理论/政治常识”统一写成“公共基础理论/公共基础常识”。不得为了举例重复敏感词。\n禁止出现关注、私信、置顶评论、点击获取、加群等引流表达。只输出合法 JSON，不输出代码块或解释。正文字符串内如需使用引号，必须转义为 \\"。结构：{"title":"","subtitle":"","intro":"","sections":[{"title":"","paragraphs":[""]}],"closing":""}` },
+        { role: 'user', content: `请为新企业生成一篇可分页制图的完整笔试攻略。\n\n【主标题年份规则】北京时间当前年份为 ${currentYear} 年；主标题若出现年份，只能使用 ${currentYear} 年，也可以不写年份。不要沿用画像、历史案例或公告中的其他年份作为标题年份；正文中的真实公告日期仍以原始信息为准，不得改写。\n\n【当前商品真实信息】\n${JSON.stringify(productFacts(), null, 2)}\n\n【IMA母库写作画像】\n${profile.value}\n\n要求：${wordTarget}；包括企业与考试概览、考情分析、模块或题型拆解、备考策略、时间规划、避坑提醒和总结。画像只用于结构和风格。没有明确依据的考试科目、日期、题量、招聘人数必须写成审慎建议或“以官方通知为准”，不得编造。\n【敏感内容硬性限制】不得出现任何领导人姓名、领导人称谓、政治理论、政治口号、党政会议名称或政治评价；“时事政治”统一写成“时事热点”，“政治理论/政治常识”统一写成“公共基础理论/公共基础常识”。不得为了举例重复敏感词。\n禁止出现关注、私信、置顶评论、点击获取、加群等引流表达。只输出合法 JSON，不输出代码块或解释。正文字符串内如需使用引号，必须转义为 \\"。结构：{"title":"","subtitle":"","intro":"","sections":[{"title":"","paragraphs":[""]}],"closing":""}` },
       ], max_tokens: 7000, temperature: 0.55,
     })
-    Object.assign(guide, sanitizeGuideContent(await parseOrRepairGuide(result.content, active)))
+    const generated = sanitizeGuideContent(await parseOrRepairGuide(result.content, active))
+    // 仅约束主标题，公告正文、笔试日期等事实保持原样。
+    generated.title = generated.title.replace(/(?<!\d)(?:19|20)\d{2}(?!\d)/g, currentYear)
+    Object.assign(guide, generated)
     message.success('完整笔试攻略生成成功，可编辑后生成图片')
   } catch (error) { if (batch) throw error; message.error(error.message || '攻略生成失败') }
   finally { generating.value = false }
