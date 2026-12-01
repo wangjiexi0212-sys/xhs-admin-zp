@@ -118,7 +118,7 @@
           <a-radio value="complete">完整生成（目录图 + 笔记内容 + 卡片图）</a-radio>
           <a-radio value="examGrid">资料目录 + 试题拼图 + 笔记内容 + 卡片图</a-radio>
           <a-radio value="examSingle">资料目录 + 试题单图 + 笔记内容 + 卡片图</a-radio>
-          <a-radio value="sprintAdvice">冲刺 / 备考建议 / 强度随机图 + 商品详情图 + 试题单图 + 笔记内容</a-radio>
+          <a-radio value="sprintAdvice">冲刺 / 备考建议 / 强度随机图 + 资料目录 + 商品详情图 + 试题单图 + 笔记内容</a-radio>
           <a-radio value="dirOnly">只生成目录图（仅真题 / 模拟题目录图）</a-radio>
         </a-radio-group>
       </div>
