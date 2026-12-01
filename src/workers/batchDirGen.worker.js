@@ -3641,7 +3641,9 @@ async function runBatch({ productDetails, onlyDirImages, generationMode = 'compl
 
     // 构建任务列表（与主线程逻辑一致）
     const tasks = []
-    if (generationMode === 'dirOnly') {
+    if (generationMode === 'imaGuide') {
+      // 完整攻略与商品详情图由主线程复用详情页组件生成。
+    } else if (generationMode === 'dirOnly') {
       if (detail.baidu_path_history) tasks.push({ path: detail.baidu_path_history, type: 'history', label: '真题目录', title: rndPick(_HISTORY_TITLE_POOL) || '真题目录' })
       if (detail.baidu_path_mock) tasks.push({ path: detail.baidu_path_mock, type: 'mock', label: '模拟题目录', title: rndPick(_MOCK_TITLE_POOL) || '模拟题目录' })
     } else if (generationMode === 'examGrid' || generationMode === 'examSingle' || generationMode === 'sprintAdvice') {
@@ -3661,7 +3663,9 @@ async function runBatch({ productDetails, onlyDirImages, generationMode = 'compl
     }
 
     if (!tasks.length) {
-      if (generationMode === 'sprintAdvice') {
+      if (generationMode === 'imaGuide') {
+        log('  └ 将生成 IMA 完整笔试攻略与商品详情图', 'info')
+      } else if (generationMode === 'sprintAdvice') {
         log(`  └ 未配置笔试资料、真题或模拟题目录，将继续生成随机备考图与笔记内容`, 'warn')
       } else {
         log(`  └ 未配置百度网盘目录，跳过`, 'warn')
@@ -3702,7 +3706,9 @@ async function runBatch({ productDetails, onlyDirImages, generationMode = 'compl
       try { cardText = buildCardText(detail) } catch (_) { cardText = '' }
     }
 
-    if (generationMode === 'sprintAdvice') {
+    if (generationMode === 'imaGuide') {
+      log('  └ 使用 IMA 完整笔试攻略，跳过普通卡片图', 'info')
+    } else if (generationMode === 'sprintAdvice') {
       log(`  └ 使用详情页「冲刺 / 备考建议 / 强度」随机图，跳过普通卡片图`, 'info')
     } else if (replaceCardWithCover) {
       log(`  └ 已开启封面图替换卡片图，跳过卡片图生成`, 'info')

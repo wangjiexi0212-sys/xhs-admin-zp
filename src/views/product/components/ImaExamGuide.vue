@@ -548,9 +548,9 @@ async function parseOrRepairGuide(text, active) {
   }
 }
 
-async function generateGuide() {
+async function generateGuide(batch = false) {
   const active = llmStore.active
-  if (!active) { message.warning('请先在系统设置中启用大模型配置'); return }
+  if (!active) { if (batch) throw new Error('请先在系统设置中启用大模型配置'); message.warning('请先在系统设置中启用大模型配置'); return }
   generating.value = true
   images.value = []
   try {
@@ -565,13 +565,13 @@ async function generateGuide() {
     })
     Object.assign(guide, sanitizeGuideContent(await parseOrRepairGuide(result.content, active)))
     message.success('完整笔试攻略生成成功，可编辑后生成图片')
-  } catch (error) { message.error(error.message || '攻略生成失败') }
+  } catch (error) { if (batch) throw error; message.error(error.message || '攻略生成失败') }
   finally { generating.value = false }
 }
 
 function setPageRef(el, index) { if (el) pageRefs.value[index] = el }
 
-async function renderImages() {
+async function renderImages(batch = false) {
   rendering.value = true
   images.value = []
   try {
@@ -593,9 +593,23 @@ async function renderImages() {
     }
     images.value = output
     message.success(`已生成 ${output.length} 张攻略图片`)
-  } catch (error) { message.error(error.message || '图片生成失败') }
+  } catch (error) { if (batch) throw error; message.error(error.message || '图片生成失败') }
   finally { rendering.value = false }
 }
+
+async function generateBatchGuide() {
+  contentTemplate.value = 'standard'
+  if (!profileReady.value) await loadProfile()
+  if (!profileReady.value) throw new Error('IMA 母库写作画像尚未配置')
+  if (!targetCompany.value.trim()) throw new Error('缺少单位名称')
+  await generateGuide(true)
+  if (!guide.title.trim() || !guide.intro.trim()) throw new Error('完整攻略缺少主标题或开篇重点')
+  let imageError = ''
+  try { await renderImages(true) } catch (error) { imageError = error.message || '图片生成失败' }
+  return { title:guide.title, intro:guide.intro, urls:[...images.value], imageError }
+}
+
+defineExpose({ generateBatchGuide })
 
 function downloadOne(index) {
   const link = document.createElement('a')
