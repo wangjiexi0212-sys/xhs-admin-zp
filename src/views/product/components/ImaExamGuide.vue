@@ -207,6 +207,8 @@ import { chatLlm } from '@/api/llm'
 import { getImaConfig, getImaWritingProfile } from '@/api/aiContentCenter'
 import { useLlmStore } from '@/stores/llm'
 import AnnouncementExamGuide from './AnnouncementExamGuide.vue'
+import { resolveImaGuideTitleYear, normalizeImaGuideTitleYear } from '@/utils/imaGuideTitleYear'
+import { getExamStudyWindow, buildExamStudyWindowPrompt, findOverlongStudySchedule } from '@/utils/examStudyWindow'
 
 const props = defineProps({ product: { type: Object, required: true } })
 const llmStore = useLlmStore()
@@ -554,19 +556,36 @@ async function generateGuide(batch = false) {
   generating.value = true
   images.value = []
   try {
-    const currentYear = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', year: 'numeric' }).format(new Date())
+    const announcementName = props.product?.title || props.product?.announcement_name || ''
+    const titleYear = resolveImaGuideTitleYear(announcementName)
+    const generatedAt = new Date()
+    const studyWindow = getExamStudyWindow(props.product?.written_exam_time, generatedAt)
+    const studyWindowPrompt = buildExamStudyWindowPrompt(props.product?.written_exam_time, generatedAt)
     const wordTarget = lengthMode.value === 'detailed' ? '3500至4500字、7至9个章节' : '2200至3200字、5至7个章节'
     const result = await chatLlm({
       provider: active.provider, api_format: active.api_format, api_key: active.api_key,
       base_url: active.base_url || '', model: active.default_model,
       messages: [
-        { role: 'system', content: '你是国企招聘笔试攻略编辑。输出严谨、实用的完整攻略，不写引流话术，不编造企业事实。严禁出现政治敏感内容、政治表述、领导人姓名和领导人相关称谓。' },
-        { role: 'user', content: `请为新企业生成一篇可分页制图的完整笔试攻略。\n\n【主标题年份规则】北京时间当前年份为 ${currentYear} 年；主标题若出现年份，只能使用 ${currentYear} 年，也可以不写年份。不要沿用画像、历史案例或公告中的其他年份作为标题年份；正文中的真实公告日期仍以原始信息为准，不得改写。\n\n【当前商品真实信息】\n${JSON.stringify(productFacts(), null, 2)}\n\n【IMA母库写作画像】\n${profile.value}\n\n要求：${wordTarget}；包括企业与考试概览、考情分析、模块或题型拆解、备考策略、时间规划、避坑提醒和总结。画像只用于结构和风格。没有明确依据的考试科目、日期、题量、招聘人数必须写成审慎建议或“以官方通知为准”，不得编造。\n【敏感内容硬性限制】不得出现任何领导人姓名、领导人称谓、政治理论、政治口号、党政会议名称或政治评价；“时事政治”统一写成“时事热点”，“政治理论/政治常识”统一写成“公共基础理论/公共基础常识”。不得为了举例重复敏感词。\n禁止出现关注、私信、置顶评论、点击获取、加群等引流表达。只输出合法 JSON，不输出代码块或解释。正文字符串内如需使用引号，必须转义为 \\"。结构：{"title":"","subtitle":"","intro":"","sections":[{"title":"","paragraphs":[""]}],"closing":""}` },
+        { role: 'system', content: `你是国企招聘笔试攻略编辑。输出严谨、实用的完整攻略，不写引流话术，不编造企业事实。严禁出现政治敏感内容、政治表述、领导人姓名和领导人相关称谓。${studyWindowPrompt}` },
+        { role: 'user', content: `请为新企业生成一篇可分页制图的完整笔试攻略。\n\n【主标题年份规则】以商品“招聘信息公告名称”中的年份为准；公告名称没有年份时采用北京时间当前年份。本次标题年份为 ${titleYear} 年，主标题若出现年份，只能使用 ${titleYear} 年，也可以不写年份。不要沿用画像、历史案例或公告正文中的其他年份作为标题年份；正文中的真实公告日期仍以原始信息为准，不得改写。\n\n【当前商品真实信息】\n${JSON.stringify(productFacts(), null, 2)}\n\n【IMA母库写作画像】\n${profile.value}\n\n要求：${wordTarget}；包括企业与考试概览、考情分析、模块或题型拆解、备考策略、时间规划、避坑提醒和总结。画像只用于结构和风格。没有明确依据的考试科目、日期、题量、招聘人数必须写成审慎建议或“以官方通知为准”，不得编造。\n【敏感内容硬性限制】不得出现任何领导人姓名、领导人称谓、政治理论、政治口号、党政会议名称或政治评价；“时事政治”统一写成“时事热点”，“政治理论/政治常识”统一写成“公共基础理论/公共基础常识”。不得为了举例重复敏感词。\n禁止出现关注、私信、置顶评论、点击获取、加群等引流表达。只输出合法 JSON，不输出代码块或解释。正文字符串内如需使用引号，必须转义为 \\"。结构：{"title":"","subtitle":"","intro":"","sections":[{"title":"","paragraphs":[""]}],"closing":""}` },
       ], max_tokens: 7000, temperature: 0.55,
     })
-    const generated = sanitizeGuideContent(await parseOrRepairGuide(result.content, active))
+    let generated = sanitizeGuideContent(await parseOrRepairGuide(result.content, active))
+    if (findOverlongStudySchedule(generated.sections, studyWindow)) {
+      message.info('备考计划超出笔试时间，正在重新调整…')
+      const retry = await chatLlm({
+        provider: active.provider, api_format: active.api_format, api_key: active.api_key,
+        base_url: active.base_url || '', model: active.default_model,
+        messages: [
+          { role: 'system', content: `你是招聘考试攻略编辑，只输出有效 JSON。${studyWindowPrompt}` },
+          { role: 'user', content: `以下攻略的时间规划超出了实际笔试时间。请仅重写所有时间规划与备考安排，使其从今天开始且不超出笔试日期；其他内容保持不变。${studyWindowPrompt}\n保持结构 {"title":"","subtitle":"","intro":"","sections":[{"title":"","paragraphs":[""]}],"closing":""}，只输出 JSON。\n${JSON.stringify(generated)}` },
+        ], max_tokens: 7000, temperature: 0.2,
+      })
+      generated = sanitizeGuideContent(await parseOrRepairGuide(retry.content, active))
+      if (findOverlongStudySchedule(generated.sections, studyWindow)) throw new Error('生成的备考计划仍超出笔试时间，请重试')
+    }
     // 仅约束主标题，公告正文、笔试日期等事实保持原样。
-    generated.title = generated.title.replace(/(?<!\d)(?:19|20)\d{2}(?!\d)/g, currentYear)
+    generated.title = normalizeImaGuideTitleYear(generated.title, titleYear)
     Object.assign(guide, generated)
     message.success('完整笔试攻略生成成功，可编辑后生成图片')
   } catch (error) { if (batch) throw error; message.error(error.message || '攻略生成失败') }
